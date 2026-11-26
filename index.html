@@ -169,9 +169,14 @@ th:first-child{background:var(--roxo);z-index:3;}
 <div class="sub">Faturamento e cupons por horário · respeita filtros de marca/loja · meses disponíveis conforme relatórios enviados (reenvie JAN–JUN para o histórico completo)</div>
 
 <div class="aviso" id="avisoHora" style="display:none;"></div>
+<div class="fitem" style="margin:6px 0 10px;max-width:230px;"><label>Dia da semana</label><select id="hDow">
+<option value="ALL">Todos os dias</option>
+<option value="0">Segunda</option><option value="1">Terça</option><option value="2">Quarta</option>
+<option value="3">Quinta</option><option value="4">Sexta</option><option value="5">Sábado</option><option value="6">Domingo</option>
+</select></div>
 <div class="chartbox"><canvas id="chHoras"></canvas></div>
 <h2 style="margin-top:22px;">Venda por Hora — Loja a Loja</h2>
-<div class="sub">Faturamento por horário de cada loja no período selecionado · 🟨 célula dourada = horário de pico da loja · linha TOTAL = rede/filtro · <b>— colunas 0h a 9h aparecem só se houver venda</b></div>
+<div class="sub">Faturamento por horário de cada loja no período e dia da semana selecionados · 🟨 célula dourada = horário de pico da loja · linha TOTAL = rede/filtro · <b>— colunas 0h a 9h aparecem só se houver venda</b></div>
 <div class="scrollhint">← deslize para ver todas as horas →</div>
 <div class="tblwrap"><table id="tblHoraLoja"><thead></thead><tbody></tbody></table></div>
 <h2 style="margin-top:22px;">Mapa de Calor — Dia da Semana × Hora</h2>
@@ -618,15 +623,22 @@ function renderHoras(){
     avisoH.textContent='⏳ Sem dados de horário para '+MLBL[sel]+'/26 — o detalhe por hora exige o relatório linha a linha do mês (disponível: '+MESES_HORA.map(m=>MLBL[m]).join(', ')+'). Reenvie o arquivo do mês para habilitar.';
   } else avisoH.style.display='none';
   const ls = lojasFiltradas();
+  const dwSel=document.getElementById('hDow').value;
   const rev=Array(24).fill(0), cup=Array(24).fill(0);
-  mm.forEach(M=>ls.filter(l=>HDATA[M].horas[l]).forEach(l=>{
-    for(let h=0;h<24;h++){rev[h]+=HDATA[M].horas[l][0][h];cup[h]+=HDATA[M].horas[l][1][h];}}));
-  document.getElementById('hTituloMes').textContent = mm.length? '— '+mm.map(m=>MLBL[m]).join(' + ')+'/26' : '';
+  if(dwSel==='ALL'){
+    mm.forEach(M=>ls.filter(l=>HDATA[M].horas[l]).forEach(l=>{
+      for(let h=0;h<24;h++){rev[h]+=HDATA[M].horas[l][0][h];cup[h]+=HDATA[M].horas[l][1][h];}}));
+  }else{
+    const dw=+dwSel;
+    mm.forEach(M=>ls.filter(l=>HDATA[M].heat[l]).forEach(l=>{
+      for(let h=0;h<24;h++)rev[h]+=HDATA[M].heat[l][dw][h];}));
+  }
+  document.getElementById('hTituloMes').textContent = (mm.length? '— '+mm.map(m=>MLBL[m]).join(' + ')+'/26' : '')+(dwSel!=='ALL'?' · '+HDOW_NOMES[+dwSel]+'s':'');
   if(chHoras) chHoras.destroy();
   chHoras=new Chart(document.getElementById('chHoras'),{type:'bar',
     data:{labels:[...Array(24).keys()].map(h=>h+'h'),datasets:[
-      {label:'Faturamento',data:rev,backgroundColor:'#B81D22',borderRadius:4,yAxisID:'y',order:2},
-      {label:'Cupons',data:cup,type:'line',borderColor:'#E0A426',borderWidth:2.5,pointRadius:2,tension:.3,yAxisID:'y1',order:1}]},
+      {label:'Faturamento'+(dwSel!=='ALL'?' ('+HDOW_NOMES[+dwSel]+'s)':''),data:rev,backgroundColor:'#B81D22',borderRadius:4,yAxisID:'y',order:2},
+      ...(dwSel==='ALL'?[{label:'Cupons',data:cup,type:'line',borderColor:'#E0A426',borderWidth:2.5,pointRadius:2,tension:.3,yAxisID:'y1',order:1}]:[])]},
     options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
       plugins:{legend:{position:'bottom'},tooltip:{callbacks:{label:c=>c.dataset.label+': '+(c.datasetIndex===0?fmt(c.raw):fmtI(c.raw))}}},
       scales:{y:{position:'left',ticks:{callback:v=>'R$ '+(v/1000).toLocaleString('pt-BR')+'k'}},
@@ -636,9 +648,14 @@ function renderHoras(){
   if(mm.length===0){ thL.innerHTML=''; tbL.innerHTML=''; }
   else{
     const rowsL=ls.map(l=>{
-      const r=Array(24).fill(0), c=Array(24).fill(0);
-      mm.forEach(M=>{ if(HDATA[M].horas[l]){ for(let h=0;h<24;h++){ r[h]+=HDATA[M].horas[l][0][h]; c[h]+=HDATA[M].horas[l][1][h]; } } });
-      return {l, r, c, tot:r.reduce((a,b)=>a+b,0)};
+      const r=Array(24).fill(0);
+      if(dwSel==='ALL'){
+        mm.forEach(M=>{ if(HDATA[M].horas[l]){ for(let h=0;h<24;h++) r[h]+=HDATA[M].horas[l][0][h]; } });
+      }else{
+        const dw=+dwSel;
+        mm.forEach(M=>{ if(HDATA[M].heat[l]){ for(let h=0;h<24;h++) r[h]+=HDATA[M].heat[l][dw][h]; } });
+      }
+      return {l, r, tot:r.reduce((a,b)=>a+b,0)};
     }).filter(x=>x.tot>0).sort((a,b)=>b.tot-a.tot);
     const totH=Array(24).fill(0);
     rowsL.forEach(x=>{for(let h=0;h<24;h++)totH[h]+=x.r[h];});
@@ -671,11 +688,13 @@ function renderHoras(){
     const c=stops[i].map((a,k)=>Math.round(a+(stops[i+1][k]-a)*f));return `rgb(${c[0]},${c[1]},${c[2]})`;};
   let html='<tr><th></th>'+[...Array(24).keys()].map(h=>'<th>'+h+'h</th>').join('')+'</tr>';
   for(let dw=0;dw<7;dw++){
-    html+='<tr><td>'+DOWS[dw]+'</td>'+hm[dw].map((v,h)=>
+    html+='<tr'+(dwSel!=='ALL'&&+dwSel===dw?' style="outline:2.5px solid #E0A426;"':'')+'><td'+(dwSel!=='ALL'&&+dwSel===dw?' style="font-weight:800;color:#B81D22;"':'')+'>'+DOWS[dw]+'</td>'+hm[dw].map((v,h)=>
       `<td style="background:${cor(v)}" title="${DOWS[dw]} ${h}h — ${fmt(Math.round(v))}"></td>`).join('')+'</tr>';
   }
   document.getElementById('hmTbl').innerHTML=html;
 }
+const HDOW_NOMES=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
+document.getElementById('hDow').addEventListener('change',renderHoras);
 // ===== Controle CMV (gerentes) =====
 const cmvSel=document.getElementById('cmvLoja');
 lojas.forEach(l=>cmvSel.add(new Option(l,l)));
@@ -1241,7 +1260,7 @@ function filtroTxt(){
 }
 const EXPORTS=[
  {sec:'sec-lojas',   file:()=>'Lojas_'+anoSel()+'.xlsx', sheets:[{id:'tblLojas',nome:'Lojas'}], t:'Painel por Loja'},
- {sec:'sec-horas',   file:()=>'Vendas_por_Hora_'+(selMes.value==='ALL'?'Geral':MLBL[selMes.value])+'.xlsx', sheets:[{id:'tblHoraLoja',nome:'Loja x Hora'},{id:'hmTbl',nome:'Mapa de Calor'}], t:'Vendas por Hora (mapa dia \u00d7 hora)'},
+ {sec:'sec-horas',   file:()=>'Vendas_por_Hora_'+(selMes.value==='ALL'?'Geral':MLBL[selMes.value])+(document.getElementById('hDow').value!=='ALL'?'_'+HDOW_NOMES[+document.getElementById('hDow').value]:'')+'.xlsx', sheets:[{id:'tblHoraLoja',nome:'Loja x Hora'},{id:'hmTbl',nome:'Mapa de Calor'}], t:'Vendas por Hora (mapa dia \u00d7 hora)'},
  {sec:'sec-meta',    file:()=>'Simulador_Meta.xlsx', sheets:[{id:'tblMetaSem',nome:'Meta por Semana'},{id:'tblMetaDia',nome:'Meta por Dia'}], t:'Simulador de Meta'},
  {sec:'sec-cmv',     file:()=>'Controle_CMV_'+q4Key()+'26_'+(cmvSel.value.split(' ')[0]+cmvSel.value.split(' ')[1]||'').replace(/[^A-Za-z0-9]/g,'')+'.xlsx', sheets:[{id:'tblCmvSem',nome:'Acompanhamento Semanal'},{id:'tblCmvGeral',nome:'Vis\u00e3o Geral Rede'},{id:'tblCmvQ4',nome:'Resumo Q4'}], t:()=>'Controle de CMV \u2014 '+q4Key()+'/26', sub:()=>'Loja: '+cmvSel.value+' \u00b7 M\u00eas: '+q4Key()+'/26'},
  {sec:'sec-2025',    file:()=>'Comparativo_2025x2026.xlsx', sheets:[{id:'tbl2025',nome:'Resumo 25x26'},{id:'tblMes25',nome:'Loja x M\u00eas'}], t:'Comparativo 2025 \u00d7 2026'},
